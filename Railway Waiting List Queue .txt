@@ -1,0 +1,161 @@
+import java.util.*;
+
+
+/**
+ * Simple Railway Reservation System with Waiting List Queue.
+ * - confirmedSeatsLimit: maximum number of confirmed reservations.
+ * - waitingList: FIFO queue for overflow reservations.
+ *
+ * Usage: interactive console menu.
+ */
+public class ReservationSystem {
+    private final int confirmedSeatsLimit;
+    private final List<Passenger> confirmed;
+    private final Queue<Passenger> waitingList;
+    private int nextPassengerId = 1;
+
+
+    public ReservationSystem(int confirmedSeatsLimit) {
+        if (confirmedSeatsLimit <= 0) {
+            throw new IllegalArgumentException("Confirmed seats limit must be > 0");
+        }
+        this.confirmedSeatsLimit = confirmedSeatsLimit;
+        this.confirmed = new ArrayList<>();
+        this.waitingList = new ArrayDeque<>();
+    }
+
+
+    public synchronized Passenger book(String name, int age) {
+        Passenger p = new Passenger(nextPassengerId++, name, age);
+        if (confirmed.size() < confirmedSeatsLimit) {
+            confirmed.add(p);
+            p.setStatus(Status.CONFIRMED);
+            return p;
+        } else {
+            waitingList.add(p);
+            p.setStatus(Status.WAITING);
+            return p;
+        }
+    }
+
+
+    /**
+     * Cancel by passenger id. If cancelled passenger is confirmed, promote first waiting (if any).
+     * Returns true if cancellation successful.
+     */
+    public synchronized boolean cancel(int passengerId) {
+        // Try remove from confirmed
+        Iterator<Passenger> it = confirmed.iterator();
+        while (it.hasNext()) {
+            Passenger p = it.next();
+            if (p.getId() == passengerId) {
+                it.remove();
+                p.setStatus(Status.CANCELLED);
+                // Promote from waiting
+                if (!waitingList.isEmpty()) {
+                    Passenger promoted = waitingList.poll();
+                    promoted.setStatus(Status.CONFIRMED);
+                    confirmed.add(promoted);
+                }
+                return true;
+            }
+        }
+
+
+        // Try remove from waiting list
+        Iterator<Passenger> wit = waitingList.iterator();
+        while (wit.hasNext()) {
+            Passenger p = wit.next();
+            if (p.getId() == passengerId) {
+                wit.remove();
+                p.setStatus(Status.CANCELLED);
+                return true;
+            }
+        }
+
+
+        return false; // not found
+    }
+
+
+    public synchronized List<Passenger> getConfirmed() {
+        return new ArrayList<>(confirmed);
+    }
+
+
+    public synchronized List<Passenger> getWaitingList() {
+        return new ArrayList<>(waitingList);
+    }
+
+
+    // --- Passenger & Status classes ---
+    public static enum Status { CONFIRMED, WAITING, CANCELLED }
+
+
+    public static class Passenger {
+        private final int id;
+        private final String name;
+        private final int age;
+        private Status status;
+
+
+        public Passenger(int id, String name, int age) {
+            this.id = id;
+            this.name = name;
+            this.age = age;
+            this.status = Status.WAITING; // default until system sets it explicitly
+        }
+
+
+        public int getId() { return id; }
+        public String getName() { return name; }
+        public int getAge() { return age; }
+        public Status getStatus() { return status; }
+        public void setStatus(Status s) { this.status = s; }
+
+
+        @Override
+        public String toString() {
+            return String.format("[ID=%d, Name=%s, Age=%d, Status=%s]", id, name, age, status);
+        }
+    }
+
+
+    // --- Simple console demo ---
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        System.out.print("Enter number of confirmed seats available: ");
+        int seats = readInt(sc, 1, Integer.MAX_VALUE);
+        ReservationSystem system = new ReservationSystem(seats);
+
+
+        while (true) {
+            System.out.println("\n--- Railway Reservation Menu ---");
+            System.out.println("1) Book ticket");
+            System.out.println("2) Cancel ticket");
+            System.out.println("3) Show confirmed list");
+            System.out.println("4) Show waiting list");
+            System.out.println("5) Exit");
+            System.out.print("Choose option: ");
+            int opt = readInt(sc, 1, 5);
+            switch (opt) {
+                case 1 -> {
+                    System.out.print("Passenger name: ");
+                    String name = sc.next().trim();
+                    System.out.print("Passenger age: ");
+                    int age = readInt(sc, 0, 150);
+                    Passenger p = system.book(name, age);
+                    System.out.println("Booked: " + p);
+                }
+                case 2 -> {
+                    System.out.print("Enter passenger ID to cancel: ");
+                    int id = readInt(sc, 1, Integer.MAX_VALUE);
+                    boolean ok = system.cancel(id);
+                    System.out.println(ok ? "Cancellation successful." : "Passenger ID not found.");
+                }
+                case 3 -> {
+                    System.out.println("Confirmed passengers (" + system.getConfirmed().size() + "):");
+                    for (Passenger p : system.getConfirmed()) System.out.println(" " + p);
+                }
+                case 4 -> {
+                    System.out.println("Waiting list (" + system.getWaitingList().size() + "):");
